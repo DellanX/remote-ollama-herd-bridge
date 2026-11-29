@@ -14,4 +14,4 @@ RUN chmod +x /startup.sh
 
 EXPOSE 22 11434
 
-CMD ["/startup.sh"]
+CMD ["/start.sh"]
