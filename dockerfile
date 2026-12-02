@@ -10,7 +10,9 @@ RUN apt-get update && \
 RUN curl -fsSL https://ollama.com/install.sh | sh
 
 COPY start.sh /start.sh
-RUN chmod +x /start.sh
+RUN chmod +x /start.sh && \
+    chown root:root /run/sshd && \
+    chmod 700 /run/sshd
 
 EXPOSE 22 11434
 
