@@ -16,4 +16,4 @@ RUN chmod +x /start.sh && \
 
 EXPOSE 22 11434
 
-CMD ["/start.sh"]
+ENTRYPOINT ["/start.sh"]
