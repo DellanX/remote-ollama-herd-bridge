@@ -18,6 +18,30 @@ def main() -> None:
         dest="command",
     )
 
+    # Defaults for every option so bare `rohb` (default: run) and subcommands
+    # that omit an option can share the same config-from-args helpers.
+    parser.set_defaults(
+        host=None,
+        port=None,
+        api_key=None,
+        instance_id=None,
+        instance_label=None,
+        instance_index=None,
+        ssh_user=None,
+        ssh_identity_file=None,
+        local_host=None,
+        local_port=None,
+        remote_host=None,
+        remote_port=None,
+        wait_interval=None,
+        wait_max_retries=None,
+        node_id=None,
+        router_url=None,
+        learn_capacity=False,
+        log_level=None,
+        ollama_host=None,
+    )
+
     identify_parser = subparsers.add_parser("identify")
     add_identify_args(identify_parser)
 
@@ -35,7 +59,6 @@ def main() -> None:
     add_herd_args(run_parser)
 
     args = parser.parse_args()
-
 
     if args.command is None:
         args.command = "run"

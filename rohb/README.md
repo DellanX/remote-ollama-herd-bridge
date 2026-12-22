@@ -300,13 +300,19 @@ The separate node image (`remote-ollama-herd-node`) serves Ollama on `11434` and
 
 ## Validation
 
-Self-contained end-to-end validation (no Vast.ai API key or external node):
+Structured pytest suite by feature (no Vast.ai API key, `sshd`, or external node):
 
 ```bash
-python3 scripts/validate_e2e.py
+uv sync --extra dev
+uv run pytest -q
 ```
 
-It runs a local mock Ollama HTTP server and local `sshd`, then validates CLI/config/identify/tunnel/readiness and the `herd-node` handoff. Requires `uv`, `openssh-client`, and `openssh-server`.
+- `tests/test_herd.py` — real installed `ollama-herd` CLI options and exact handoff argv
+- `tests/test_cli.py` — CLI commands and `run` flow with tunnel/herd stubbed
+- `tests/test_tunnel.py` — SSH command/key preparation and readiness against a local HTTP server
+- `tests/test_config.py` — environment/config parsing and defaults
+
+Vast.ai API mocking is intentionally omitted: upstream publishes no mock/test package, and validating our own fake client would not test the real API.
 
 ## Security
 

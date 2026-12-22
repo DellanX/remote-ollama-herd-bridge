@@ -2420,6 +2420,7 @@ dependencies = [
 [package.optional-dependencies]
 dev = [
     { name = "ollama-herd", extra = ["dev", "embedding"] },
+    { name = "pytest" },
 ]
 embedding = [
     { name = "ollama-herd", extra = ["embedding"] },
@@ -2430,6 +2431,7 @@ requires-dist = [
     { name = "ollama-herd", specifier = ">=0.12.15" },
     { name = "ollama-herd", extras = ["dev"], marker = "extra == 'dev'", specifier = ">=0.12.15" },
     { name = "ollama-herd", extras = ["embedding"], marker = "extra == 'embedding'", specifier = ">=0.12.15" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "remote-ollama-herd-bridge", extras = ["embedding"], marker = "extra == 'dev'" },
     { name = "vastai", specifier = ">=1.11.2" },
 ]

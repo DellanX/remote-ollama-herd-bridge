@@ -22,28 +22,17 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Install system deps (sshd/ssh client for tunnel e2e)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y openssh-server openssh-client
-
-      - name: Sync package (base)
+      - name: Sync package (dev/test deps)
         working-directory: rohb
-        run: uv sync
+        run: uv sync --extra dev
 
       - name: Verify embedding extra resolves
         working-directory: rohb
         run: |
           uv sync --extra embedding
           uv run python -c "import fastembed, numpy, onnxruntime; print('embedding extra ok')"
-          uv sync
+          uv sync --extra dev
 
-      - name: Smoke (CLI + handoff + config + identify mocks)
+      - name: Test (CLI / config / tunnel / ollama-herd contract)
         working-directory: rohb
-        run: |
-          uv run python -m py_compile src/rohb/cli.py src/rohb/herd.py src/rohb/identify.py src/rohb/tunnel.py src/rohb/models.py
-          uv run rohb --help
-          uv run rohb identify --host 127.0.0.1 --port 22
-
-      - name: Full self-contained e2e validation
-        run: python3 scripts/validate_e2e.py
+        run: uv run pytest -q

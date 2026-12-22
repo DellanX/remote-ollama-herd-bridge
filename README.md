@@ -148,15 +148,17 @@ Commands: `identify`, `tunnel`, `herd`, `run` (default: `run`).
 
 ## Development / validation
 
-Validation is self-contained (no Vast.ai API key, no external GPU/node). It starts a local mock Ollama HTTP server and a local `sshd`, then exercises identify/tunnel forwarding/readiness and the `herd-node` handoff.
+The test suite is pure Python and self-contained: no Vast.ai API key, no `sshd`, no GPU or external node. It validates the real installed `ollama-herd` CLI contract and the bridge's CLI/config/tunnel logic with external boundaries stubbed.
 
 ```bash
-# in repo root (requires python3, uv, openssh-client, openssh-server/sshd)
-python3 -m pip install uv
-python3 scripts/validate_e2e.py
+cd rohb
+uv sync --extra dev
+uv run pytest -q
 ```
 
-CI runs the same validation on GitHub Actions (`.github/workflows/ci.yml`).
+Optional feature suites: `uv run pytest -q tests/test_herd.py`, `tests/test_cli.py`, `tests/test_tunnel.py`, `tests/test_config.py`.
+
+CI runs the same suite on GitHub Actions (`.github/workflows/ci.yml`).
 
 ## Security
 
