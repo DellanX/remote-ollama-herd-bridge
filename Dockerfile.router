@@ -1,12 +1,19 @@
 FROM python:3.12-slim
-ARG PACKAGE_VERSION
 
-RUN apt-get update && apt-get install -y \
+ARG PACKAGE_VERSION
+# Optional package extra, e.g. "embedding" or "dev". Empty installs the base bridge.
+ARG PACKAGE_EXTRA=""
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
     openssh-client \
     curl \
     jq \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install "remote-ollama-herd-bridge==${PACKAGE_VERSION}"
+RUN if [ -n "$PACKAGE_EXTRA" ]; then \
+      pip install --no-cache-dir "remote-ollama-herd-bridge[${PACKAGE_EXTRA}]==${PACKAGE_VERSION}"; \
+    else \
+      pip install --no-cache-dir "remote-ollama-herd-bridge==${PACKAGE_VERSION}"; \
+    fi
 
 ENTRYPOINT ["rohb"]

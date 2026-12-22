@@ -81,6 +81,20 @@ jobs:
     needs:
       - publish-pypi
 
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - name: base
+            package_extra: ""
+            latest_tag: latest
+            suffix: ""
+          - name: embedding
+            package_extra: "embedding"
+            latest_tag: embedding
+            suffix: "-embedding"
+          # Add more variants here as ollama-herd exposes extras (matrix grows naturally).
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -97,13 +111,17 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/remote-ollama-herd-bridge
+          flavor: |
+            latest=false
           tags: |
-            type=raw,value=latest
-            type=ref,event=tag
+            type=raw,value=${{ matrix.variant.latest_tag }}
+            type=ref,event=tag,suffix=${{ matrix.variant.suffix }}
+
       - name: Extract version
         id: version
         run: |
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
       - name: Wait for PyPI
         run: |
           VERSION="${{ steps.version.outputs.version }}"
@@ -113,7 +131,8 @@ jobs:
             echo "Waiting for PyPI version $VERSION..."
             sleep 10
           done
-      - name: Build and Push Bridge Image
+
+      - name: Build and Push Bridge Image (${{ matrix.variant.name }})
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -123,3 +142,4 @@ jobs:
           labels: ${{ steps.meta-bridge.outputs.labels }}
           build-args: |
             PACKAGE_VERSION=${{ steps.version.outputs.version }}
+            PACKAGE_EXTRA=${{ matrix.variant.package_extra }}

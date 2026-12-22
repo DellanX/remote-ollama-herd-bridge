@@ -22,7 +22,7 @@ def prepare_private_key() -> Optional[str]:
     if not private_key:
         return None
 
-    ssh_dir = Path("/root/.ssh")
+    ssh_dir = Path(os.environ.get("ROHB_SSH_DIR", str(Path.home() / ".ssh")))
     ssh_dir.mkdir(parents=True, exist_ok=True)
 
     key_file = ssh_dir / "id_rohb"
@@ -95,7 +95,8 @@ def start_tunnel(
 
     print(
         f"Starting SSH tunnel to "
-        f"{host}:{port}"
+        f"{host}:{port}",
+        flush=True,
     )
 
     return subprocess.Popen(
@@ -126,7 +127,8 @@ def wait_for_tunnel(
                 timeout=2,
             ):
                 print(
-                    "Tunnel ready."
+                    "Tunnel ready.",
+                    flush=True,
                 )
                 return
 
@@ -135,7 +137,8 @@ def wait_for_tunnel(
 
         print(
             f"Waiting for tunnel "
-            f"({attempt}/{config.wait_max_retries})"
+            f"({attempt}/{config.wait_max_retries})",
+            flush=True,
         )
 
         time.sleep(config.wait_interval)

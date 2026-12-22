@@ -33,6 +33,14 @@ The goal is to allow cloud-hosted Ollama instances to participate in a local Oll
 uv add remote-ollama-herd-bridge
 ```
 
+With ollama-herd's embedding extra:
+
+```bash
+uv add "remote-ollama-herd-bridge[embedding]"
+```
+
+ROHB requires `ollama-herd>=0.12.15` (0.12+ Typer `herd-node` CLI).
+
 ### Development
 
 ```bash
@@ -192,6 +200,8 @@ Useful for testing an existing tunnel.
 |-----------|-------------|
 | `SSH_USER` | SSH username |
 | `SSH_IDENTITY_FILE` | SSH private key path |
+| `SSH_PRIVATE_KEY` | Private key contents (written to a temp key file) |
+| `ROHB_SSH_DIR` | Directory for generated key file |
 | `LOCAL_HOST` | Local bind address |
 | `LOCAL_PORT` | Local bind port |
 | `REMOTE_HOST` | Remote host |
@@ -276,6 +286,27 @@ rohb run \
 ```
 
 ---
+
+## Docker images
+
+Two bridge image variants are published from `Dockerfile.router`:
+
+| Variant | Tags | Installs |
+|---------|------|----------|
+| Base | `latest`, `vX.Y.Z` | `remote-ollama-herd-bridge` (base `ollama-herd`) |
+| Embedding | `embedding`, `vX.Y.Z-embedding` | `remote-ollama-herd-bridge[embedding]` |
+
+The separate node image (`remote-ollama-herd-node`) serves Ollama on `11434` and does not install ollama-herd.
+
+## Validation
+
+Self-contained end-to-end validation (no Vast.ai API key or external node):
+
+```bash
+python3 scripts/validate_e2e.py
+```
+
+It runs a local mock Ollama HTTP server and local `sshd`, then validates CLI/config/identify/tunnel/readiness and the `herd-node` handoff. Requires `uv`, `openssh-client`, and `openssh-server`.
 
 ## Security
 

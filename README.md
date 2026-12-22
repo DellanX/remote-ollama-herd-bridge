@@ -1,340 +1,169 @@
-# Vast Ollama Herd
+# Remote Ollama Herd Bridge
 
-A lightweight pair of Docker images for building distributed Ollama clusters across Vast.ai and local infrastructure using Ollama Herd.
+Lightweight Docker images and a small Python CLI for connecting remote Ollama nodes (e.g. Vast.ai GPU instances) into a local [Ollama Herd](https://github.com/geeks-accelerator/ollama-herd) deployment.
 
-This project publishes two images:
+This project publishes:
 
 | Image | Purpose |
-|---------|---------|
-| `ghcr.io/dellanx/vast-herd-node` | GPU-powered Ollama node deployed on Vast.ai |
-| `ghcr.io/dellanx/vast-herd-router` | Local Herd router that discovers Vast.ai instances and connects them through SSH tunnels |
+|---|---|
+| `ghcr.io/<owner>/remote-ollama-herd-node` | GPU Ollama node (Vast.ai-friendly). Serves Ollama on `11434`. |
+| `ghcr.io/<owner>/remote-ollama-herd-bridge` | Local bridge/router-side client. Discovers a Vast.ai instance, opens an SSH tunnel, waits for readiness, then runs `herd-node`. |
 
----
+> Replace `<owner>` with the GitHub owner (e.g. `dellanx`).
 
 ## Architecture
 
 ```text
-+-------------------+
-| Local Network     |
-|                   |
-| Router Container  |
-| herd-node         |
-+---------+---------+
-          |
-          | SSH Tunnel
-          |
-+---------v---------+
-| Vast.ai Instance  |
-|                   |
-| Ollama            |
-| GPU Models        |
-+-------------------+
++-------------------+            SSH tunnel            +-------------------+
+| Local machine     |  localhost:11434 -> remote:11434  | Vast.ai instance  |
+|                   | --------------------------------> |                   |
+| bridge (rohb)     |                                   | node image        |
+|  - identify       |                                   |  - sshd           |
+|  - tunnel         |                                   |  - ollama serve   |
+|  - herd-node      |                                   |  - GPU            |
++-------------------+                                   +-------------------+
 ```
 
-The router image automatically:
+The bridge (`rohb`) flow:
 
-1. Discovers Vast.ai instances.
-2. Selects an instance by ID, label, or automatic discovery.
-3. Establishes an SSH tunnel to the remote node.
-4. Exposes the remote Ollama API locally.
-5. Starts `herd-node`.
-6. Optionally notifies a webhook once online.
+1. Resolve target (manual host/port, Vast.ai instance ID/label, or first running instance)
+2. Start SSH local port-forward to the remote Ollama port
+3. Wait until the tunneled Ollama API is ready (`/api/tags`)
+4. Launch `herd-node` (from `ollama-herd`) pointed at the local tunnel
 
----
+## Node image
 
-# Node Image
+Image: `ghcr.io/<owner>/remote-ollama-herd-node`
 
-Image:
+Provides:
+- Ollama server (`ollama serve`)
+- SSH server (for tunnel access)
+- NVIDIA/Vast.ai base image compatibility
 
-```text
-ghcr.io/dellanx/vast-herd-node
-```
-
-The Node image provides:
-
-- Ollama
-- NVIDIA GPU support
-- Vast.ai compatibility
-- Native Ollama logging
-- SSH accessibility through Vast.ai
-
----
-
-## Run Locally
+### Run locally
 
 ```bash
-docker run \
-  --rm \
-  --gpus all \
-  -p 11434:11434 \
-  ghcr.io/dellanx/vast-herd-node:latest
+docker run --rm --gpus all -p 11434:11434 -p 2222:22 \
+  ghcr.io/<owner>/remote-ollama-herd-node:latest
 ```
 
-Ollama becomes available at:
+Ollama API: `http://localhost:11434`
 
-```text
-http://localhost:11434
-```
+### Vast.ai
 
----
+Use the node image as the Vast.ai instance image. The bridge connects over SSH and forwards Ollama to the local machine.
 
-## Pull Models
+## Bridge image
+
+Image: `ghcr.io/<owner>/remote-ollama-herd-bridge`
+
+Two variants are published (same image repo, different tags):
+
+| Variant | Tags (example) | Contents |
+|---|---|---|
+| Base | `latest`, `vX.Y.Z` | `remote-ollama-herd-bridge` + base `ollama-herd` |
+| Embedding | `embedding`, `vX.Y.Z-embedding` | Base + `ollama-herd[embedding]` extras (embedding/vector deps) |
+
+The embedding variant is for deployments that need ollama-herd's embedding extra; the node image does not need ollama-herd.
+
+### Run (auto-discover Vast.ai instance)
 
 ```bash
-docker exec -it <container> ollama pull llama3.2
+docker run --rm \
+  -e VASTAI_API_KEY=... \
+  -e ROUTER_URL=http://<herd-router>:8000 \
+  -e NODE_ID=vast-node-1 \
+  ghcr.io/<owner>/remote-ollama-herd-bridge:latest
 ```
 
----
-
-## Query Models
+### Run (explicit instance / label)
 
 ```bash
-curl http://localhost:11434/api/tags
+# by instance id
+docker run --rm -e VASTAI_API_KEY=... -e VASTAI_INSTANCE_ID=12345678 ... ghcr.io/<owner>/remote-ollama-herd-bridge:latest
+
+# by label (lowest id among running matches; use VASTAI_INSTANCE_INDEX for others)
+docker run --rm -e VASTAI_API_KEY=... -e VASTAI_INSTANCE_LABEL=router ... ghcr.io/<owner>/remote-ollama-herd-bridge:latest
 ```
 
----
-
-## Vast.ai Default Job
-
-Example:
+### Run (manual host/port, no Vast.ai API)
 
 ```bash
-vastai set defjob <machine-id> \
-  --image ghcr.io/dellanx/vast-herd-node:latest \
-  --price_gpu 0.01
-```
-
-Workflow:
-
-1. Machine becomes idle.
-2. Vast.ai launches the job.
-3. Ollama starts.
-4. GPU becomes available for inference.
-5. Router containers discover the node automatically.
-6. Job pauses when rented.
-
----
-
-# Router Image
-
-Image:
-
-```text
-ghcr.io/dellanx/vast-herd-router
-```
-
-The Router image manages connectivity between Herd and Vast.ai.
-
-Built-in components:
-
-- vastai CLI
-- herd-node
-- SSH client
-- jq
-- discovery scripts
-- tunnel management
-- webhook notifications
-
----
-
-## Router Startup Flow
-
-```text
-identify
-    ↓
-tunnel
-    ↓
-wait-for-tunnel
-    ↓
-start-herd
-    ↓
-notify-online
-```
-
-Each stage can be skipped by pre-populating its required state.
-
-This makes local development and debugging significantly easier.
-
----
-
-## Example Router Deployment
-
-```bash
-docker run \
-  --restart unless-stopped \
-  -e VASTAI_API_KEY=xxxxxxxx \
-  -e ROUTER_URL=https://router.example.com \
-  -e NODE_ID=router-01 \
-  ghcr.io/dellanx/vast-herd-router:latest
-```
-
----
-
-## Discovery Modes
-
-### Explicit Instance
-
-```bash
--e VASTAI_INSTANCE_ID=12345678
-```
-
-Router will connect directly to that instance.
-
----
-
-### Label-Based Discovery
-
-```bash
--e VASTAI_INSTANCE_LABEL=router
-```
-
-Router selects the first running instance matching the label.
-
-If multiple instances match:
-
-```text
-router
-router
-router
-```
-
-the lowest-id running instance is selected.
-
----
-
-### Automatic Discovery
-
-```bash
--e VASTAI_API_KEY=xxxxxxxx
-```
-
-Router automatically selects the first running instance.
-
----
-
-## Development Overrides
-
-Discovery can be skipped entirely.
-
-Example:
-
-```bash
-docker run \
+docker run --rm \
   -e VASTAI_HOST=1.2.3.4 \
   -e VASTAI_PORT=40222 \
-  ghcr.io/dellanx/vast-herd-router:latest
+  -e ROUTER_URL=http://<herd-router>:8000 \
+  -e NODE_ID=vast-node-1 \
+  ghcr.io/<owner>/remote-ollama-herd-bridge:latest
 ```
 
-No Vast.ai API calls are made.
+## Bridge configuration
 
-This is useful for:
-
-- Local testing
-- SSH validation
-- Tunnel debugging
-
----
-
-## Webhook Notifications
-
-Optional:
-
-```bash
--e ONLINE_WEBHOOK=https://example.com/webhook
-```
-
-Payload:
-
-```json
-{
-  "status": "online",
-  "node_id": "router-01",
-  "instance_id": 12345678,
-  "host": "1.2.3.4",
-  "port": 40222
-}
-```
-
-Webhook failures are ignored and do not stop startup.
-
----
-
-## Environment Variables
-
-### Node Image
-
-| Variable | Description | Default |
-|-----------|-------------|---------|
-| `OLLAMA_HOST` | Ollama bind address | `0.0.0.0:11434` |
-
----
-
-### Router Image
+### Discovery
 
 | Variable | Description |
-|-----------|-------------|
-| `VASTAI_API_KEY` | Vast.ai API key |
-| `VASTAI_INSTANCE_ID` | Direct instance selection |
-| `VASTAI_INSTANCE_LABEL` | Label-based selection |
-| `VASTAI_INSTANCE_INDEX` | Match index for duplicate labels |
-| `VASTAI_HOST` | Manual host override |
-| `VASTAI_PORT` | Manual port override |
-| `ROUTER_URL` | Herd router URL |
-| `NODE_ID` | Herd node ID |
-| `ONLINE_WEBHOOK` | Optional startup webhook |
-| `WAIT_MAX_RETRIES` | Tunnel startup retry limit |
-| `WAIT_INTERVAL` | Seconds between retries |
+|---|---|
+| `VASTAI_API_KEY` | Vast.ai API key (required for API discovery) |
+| `VASTAI_INSTANCE_ID` | Select a specific instance |
+| `VASTAI_INSTANCE_LABEL` | Select by label (running instances) |
+| `VASTAI_INSTANCE_INDEX` | Index within label matches (default `0`) |
+| `VASTAI_HOST` / `VASTAI_PORT` | Manual target override (skips API) |
 
----
+### Tunnel
+
+| Variable | Description | Default |
+|---|---|---:|
+| `SSH_USER` | SSH user | `root` |
+| `SSH_IDENTITY_FILE` | Path to private key | |
+| `SSH_PRIVATE_KEY` | Private key contents (written to temp file) | |
+| `ROHB_SSH_DIR` | Directory for generated key file | `~/.ssh` |
+| `LOCAL_HOST` | Local bind host | `0.0.0.0` |
+| `LOCAL_PORT` | Local bind port | `11434` |
+| `REMOTE_HOST` | Remote Ollama host | `localhost` |
+| `REMOTE_PORT` | Remote Ollama port | `11434` |
+| `WAIT_INTERVAL` | Seconds between readiness checks | `2` |
+| `WAIT_MAX_RETRIES` | Max readiness attempts | `30` |
+
+### Herd
+
+| Variable | Description |
+|---|---|
+| `NODE_ID` | Node identifier |
+| `ROUTER_URL` | Herd router URL |
+| `LEARN_CAPACITY` | Enable adaptive capacity learning (`true`/`false`) |
+| `LOG_LEVEL` | Log level (default `INFO`) |
+
+## CLI (rohb)
+
+The bridge image entrypoint is `rohb`. For local/dev use:
+
+```bash
+cd rohb
+uv sync
+uv run rohb --help
+uv run rohb run --host 1.2.3.4 --port 40222 --router-url http://router:8000 --node-id my-node
+```
+
+Commands: `identify`, `tunnel`, `herd`, `run` (default: `run`).
+
+## Development / validation
+
+Validation is self-contained (no Vast.ai API key, no external GPU/node). It starts a local mock Ollama HTTP server and a local `sshd`, then exercises identify/tunnel forwarding/readiness and the `herd-node` handoff.
+
+```bash
+# in repo root (requires python3, uv, openssh-client, openssh-server/sshd)
+python3 -m pip install uv
+python3 scripts/validate_e2e.py
+```
+
+CI runs the same validation on GitHub Actions (`.github/workflows/ci.yml`).
 
 ## Security
 
-This project contains:
-
-- No embedded API keys
-- No embedded SSH keys
-- No VPN configuration
-- No authentication tokens
-- No default credentials
-
-All access control should be managed externally.
-
-Recommended approaches:
-
-- SSH tunnels
-- Tailscale
-- WireGuard
-- Reverse proxies
-- Private networking
-
----
-
-## Use Cases
-
-### Vast.ai Default Jobs
-
-Automatically host Ollama on idle cloud GPUs.
-
-### Distributed Ollama Herd
-
-Combine local and cloud-hosted nodes into a single cluster.
-
-### Hybrid AI Infrastructure
-
-Burst inference workloads into Vast.ai while maintaining local routing.
-
-### Homelab GPU Expansion
-
-Attach temporary cloud GPUs to an existing Herd deployment.
-
----
+- No embedded API keys or SSH keys.
+- Prefer SSH key auth (`SSH_IDENTITY_FILE` / mounted key, or `SSH_PRIVATE_KEY` via secret).
+- The node image exposes SSH; restrict network access appropriately.
 
 ## License
 
-This project is provided as-is and depends on upstream projects including:
-
-- Ollama
-- Ollama Herd
-- Vast.ai
-
-Refer to their respective licenses and documentation for details.
+MIT (this repo). Upstream components (Ollama, Ollama Herd, Vast.ai) have their own licenses.

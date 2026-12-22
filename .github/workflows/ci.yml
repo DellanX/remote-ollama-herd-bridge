@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install system deps (sshd/ssh client for tunnel e2e)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-server openssh-client
+
+      - name: Sync package (base)
+        working-directory: rohb
+        run: uv sync
+
+      - name: Verify embedding extra resolves
+        working-directory: rohb
+        run: |
+          uv sync --extra embedding
+          uv run python -c "import fastembed, numpy, onnxruntime; print('embedding extra ok')"
+          uv sync
+
+      - name: Smoke (CLI + handoff + config + identify mocks)
+        working-directory: rohb
+        run: |
+          uv run python -m py_compile src/rohb/cli.py src/rohb/herd.py src/rohb/identify.py src/rohb/tunnel.py src/rohb/models.py
+          uv run rohb --help
+          uv run rohb identify --host 127.0.0.1 --port 22
+
+      - name: Full self-contained e2e validation
+        run: python3 scripts/validate_e2e.py

@@ -5,7 +5,7 @@ from dataclasses import asdict
 from rohb.models import HerdConfig, IdentifyConfig, RunConfig, TunnelConfig
 
 from rohb.identify import identify
-from rohb.tunnel import start_tunnel
+from rohb.tunnel import start_tunnel, wait_for_tunnel
 from rohb.herd import start_herd
 
 def main() -> None:
@@ -49,7 +49,8 @@ def main() -> None:
             json.dumps(
                 asdict(instance),
                 indent=2,
-            )
+            ),
+            flush=True,
         )
 
     elif args.command == "tunnel":
@@ -62,7 +63,8 @@ def main() -> None:
             json.dumps(
                 asdict(instance),
                 indent=2,
-            )
+            ),
+            flush=True,
         )
 
         process = start_tunnel(
@@ -71,20 +73,22 @@ def main() -> None:
             tunnel_config,
         )
 
-        print(process.pid)
+        print(process.pid, flush=True)
+
+        wait_for_tunnel(process, tunnel_config)
+        process.wait()
 
     elif args.command == "herd":
         tunnel_config = tunnel_config_from_args(args)
         herd_config = herd_config_from_args(args)
 
-        ollama_host = (
+        herd_config.ollama_host = herd_config.ollama_host or (
             f"http://"
             f"{tunnel_config.local_host}:"
             f"{tunnel_config.local_port}"
         )
-        
+
         start_herd(
-            ollama_host=ollama_host,
             config=herd_config,
         )
     elif args.command == "run":
@@ -98,7 +102,8 @@ def main() -> None:
             json.dumps(
                 asdict(instance),
                 indent=2,
-            )
+            ),
+            flush=True,
         )
 
         process = start_tunnel(
@@ -107,7 +112,9 @@ def main() -> None:
             tunnel_config,
         )
 
-        print(process.pid)
+        print(process.pid, flush=True)
+
+        wait_for_tunnel(process, tunnel_config)
 
         herd_config.ollama_host = herd_config.ollama_host or (
             f"http://"
@@ -296,6 +303,12 @@ def tunnel_config_from_args(
         config.remote_port = (
             args.remote_port
         )
+
+    if getattr(args, "wait_interval", None) is not None:
+        config.wait_interval = args.wait_interval
+
+    if getattr(args, "wait_max_retries", None) is not None:
+        config.wait_max_retries = args.wait_max_retries
 
     return config
 

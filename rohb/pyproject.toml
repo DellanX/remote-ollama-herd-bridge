@@ -8,8 +8,18 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "ollama-herd>=0.12.12",
+    "ollama-herd>=0.12.15",
     "vastai>=1.11.2",
+]
+
+[project.optional-dependencies]
+# Mirrors ollama-herd extras so bridge images/packages can enable the same features.
+embedding = [
+    "ollama-herd[embedding]>=0.12.15",
+]
+dev = [
+    "remote-ollama-herd-bridge[embedding]",
+    "ollama-herd[dev]>=0.12.15",
 ]
 
 [project.scripts]
