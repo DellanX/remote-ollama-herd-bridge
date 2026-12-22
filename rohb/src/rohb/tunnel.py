@@ -106,11 +106,27 @@ def start_tunnel(
         text=True,
     )
 
+def readiness_url(config: TunnelConfig) -> str:
+    """URL used to probe the local side of the SSH tunnel.
+
+    A wildcard bind (``0.0.0.0`` / ``::``) is probed over loopback; a specific
+    bind address is probed directly so readiness reflects where herd-node will
+    actually connect.
+    """
+    host = config.local_host
+    if not host or host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    elif ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"http://{host}:{config.local_port}/api/tags"
+
+
 def wait_for_tunnel(
     process: subprocess.Popen,
     config: TunnelConfig | None = None,
 ) -> None:
     config = config if config is not None else TunnelConfig.from_env()
+    url = readiness_url(config)
     for attempt in range(
         1,
         config.wait_max_retries + 1,
@@ -123,7 +139,7 @@ def wait_for_tunnel(
         try:
             
             with urllib.request.urlopen(
-                f"http://127.0.0.1:{config.local_port}/api/tags",
+                url,
                 timeout=2,
             ):
                 print(

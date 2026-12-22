@@ -97,9 +97,11 @@ vast.ai instance
 localhost:11434
 ```
 
+Base Ollama serves all APIs (chat, embeddings, vision) on that single port, so no additional ports cross the SSH tunnel.
+
 ### Herd
 
-Launches `herd-node` using the local side of the tunnel.
+Launches `herd-node` using `http://127.0.0.1:<LOCAL_PORT>` (the SSH bind address `LOCAL_HOST` is not advertised to the router). `herd-node` starts its own local sidecar servers on `LOCAL_PORT + 2` through `LOCAL_PORT + 5` for image generation, transcription, vision embeddings, and native text embeddings. See the port table in the root [README](../README.md#ports-and-embeddings).
 
 ---
 
@@ -216,7 +218,8 @@ Useful for testing an existing tunnel.
 | Variable | Description |
 |-----------|-------------|
 | `NODE_ID` | Herd node identifier |
-| `ROUTER_URL` | Herd router URL |
+| `ROUTER_URL` | Herd router URL (default router port is `11435`) |
+| `HERD_OLLAMA_HOST` | Override the Ollama URL passed to `herd-node` (defaults to `http://127.0.0.1:<LOCAL_PORT>`) |
 | `LEARN_CAPACITY` | Enable adaptive capacity learning |
 | `LOG_LEVEL` | Logging level |
 
@@ -257,8 +260,10 @@ rohb run \
 
 ```bash
 rohb run \
-  --local-port 11435
+  --local-port 21434
 ```
+
+Keep `--local-port` at least 2 below the next port you want to use: `herd-node` derives its sidecar ports as `LOCAL_PORT + 2` (image), `+3` (transcription), `+4` (vision embeddings), `+5` (native text embeddings). Avoid `11435`, which is the herd router's default port.
 
 ---
 
@@ -296,7 +301,9 @@ Two bridge image variants are published from `Dockerfile.router`:
 | Base | `latest`, `vX.Y.Z` | `remote-ollama-herd-bridge` (base `ollama-herd`) |
 | Embedding | `embedding`, `vX.Y.Z-embedding` | `remote-ollama-herd-bridge[embedding]` |
 
-The separate node image (`remote-ollama-herd-node`) serves Ollama on `11434` and does not install ollama-herd.
+The bridge image exposes `11434` (tunneled Ollama) and `11436`–`11439` (`herd-node` sidecars) and mounts a volume at `/root/.fleet-manager` for ONNX embedding model caches. The `embedding` variant installs `ollama-herd[embedding]` so the native text embedding server starts on `11439` automatically; vision embedding weights can be pre-cached with `herd-node pull-vision <model>` for `11438`.
+
+The separate node image (`remote-ollama-herd-node`) serves base Ollama on `11434` and does not install ollama-herd — no extra ports are needed there.
 
 ## Validation
 

@@ -27,7 +27,7 @@ def test_bare_cli_defaults_to_run(run_cli, stub_tunnel, capture_start_herd, monk
     assert len(capture_start_herd) == 1
     config, ollama_host = capture_start_herd[0]
     assert ollama_host is None
-    assert config.ollama_host == "http://0.0.0.0:11434"
+    assert config.ollama_host == "http://127.0.0.1:11434"
 
 
 def test_identify_manual(run_cli):
@@ -116,3 +116,25 @@ def test_run_command_sequence(run_cli, stub_tunnel, capture_start_herd):
     assert config.router_url == "http://router"
     assert config.learn_capacity is True
     assert config.log_level == "DEBUG"
+
+
+def test_local_host_bind_is_not_advertised_to_herd(
+    run_cli, stub_tunnel, capture_start_herd, monkeypatch
+):
+    """LOCAL_HOST is an SSH bind address; herd-node needs a loopback URL."""
+    monkeypatch.setenv("VASTAI_HOST", "1.2.3.4")
+    monkeypatch.setenv("VASTAI_PORT", "40222")
+    run_cli("run", "--local-host", "192.168.1.50", "--local-port", "11434")
+
+    config, _ = capture_start_herd[0]
+    assert config.ollama_host == "http://127.0.0.1:11434"
+
+
+def test_herd_ollama_host_env_override(run_cli, stub_tunnel, capture_start_herd, monkeypatch):
+    monkeypatch.setenv("VASTAI_HOST", "1.2.3.4")
+    monkeypatch.setenv("VASTAI_PORT", "40222")
+    monkeypatch.setenv("HERD_OLLAMA_HOST", "http://bridge:11434")
+    run_cli()
+
+    config, _ = capture_start_herd[0]
+    assert config.ollama_host == "http://bridge:11434"

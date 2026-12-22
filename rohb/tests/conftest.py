@@ -38,6 +38,7 @@ CONFIG_ENV_VARS = (
     "WAIT_MAX_RETRIES",
     "NODE_ID",
     "ROUTER_URL",
+    "HERD_OLLAMA_HOST",
     "LEARN_CAPACITY",
     "LOG_LEVEL",
 )

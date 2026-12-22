@@ -8,6 +8,14 @@ from rohb.identify import identify
 from rohb.tunnel import start_tunnel, wait_for_tunnel
 from rohb.herd import start_herd
 
+# `LOCAL_HOST` is the SSH bind address (usually 0.0.0.0). herd-node must be
+# told a loopback URL instead: ollama-herd's registry treats a non-loopback
+# `--ollama-host` as a deliberate remote address and would advertise it
+# verbatim (e.g. http://0.0.0.0:11434), which routers in another container
+# cannot reach.
+HERD_ADVERTISE_HOST = "127.0.0.1"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="rohb",
@@ -106,9 +114,7 @@ def main() -> None:
         herd_config = herd_config_from_args(args)
 
         herd_config.ollama_host = herd_config.ollama_host or (
-            f"http://"
-            f"{tunnel_config.local_host}:"
-            f"{tunnel_config.local_port}"
+            f"http://{HERD_ADVERTISE_HOST}:{tunnel_config.local_port}"
         )
 
         start_herd(
@@ -140,9 +146,7 @@ def main() -> None:
         wait_for_tunnel(process, tunnel_config)
 
         herd_config.ollama_host = herd_config.ollama_host or (
-            f"http://"
-            f"{tunnel_config.local_host}:"
-            f"{tunnel_config.local_port}"
+            f"http://{HERD_ADVERTISE_HOST}:{tunnel_config.local_port}"
         )
         
         start_herd(

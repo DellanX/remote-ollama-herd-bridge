@@ -16,4 +16,12 @@ RUN if [ -n "$PACKAGE_EXTRA" ]; then \
       pip install --no-cache-dir "remote-ollama-herd-bridge==${PACKAGE_VERSION}"; \
     fi
 
+# 11434 = tunneled Ollama; 11436-11439 = herd-node sidecars derived from
+# LOCAL_PORT (+2 image, +3 transcription, +4 vision embedding, +5 text embedding).
+# 11435 is intentionally omitted: that is the ollama-herd router's port.
+EXPOSE 11434 11436 11437 11438 11439
+
+# Caches fastembed/vision ONNX weights and herd-node state across restarts.
+VOLUME /root/.fleet-manager
+
 ENTRYPOINT ["rohb"]

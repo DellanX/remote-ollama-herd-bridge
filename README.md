@@ -7,7 +7,7 @@ This project publishes:
 | Image | Purpose |
 |---|---|
 | `ghcr.io/<owner>/remote-ollama-herd-node` | GPU Ollama node (Vast.ai-friendly). Serves Ollama on `11434`. |
-| `ghcr.io/<owner>/remote-ollama-herd-bridge` | Local bridge/router-side client. Discovers a Vast.ai instance, opens an SSH tunnel, waits for readiness, then runs `herd-node`. |
+| `ghcr.io/<owner>/remote-ollama-herd-bridge` | Local bridge/router-side client. Discovers a Vast.ai instance, opens an SSH tunnel, waits for readiness, then runs `herd-node` and its sidecar servers. |
 
 > Replace `<owner>` with the GitHub owner (e.g. `dellanx`).
 
@@ -29,7 +29,9 @@ The bridge (`rohb`) flow:
 1. Resolve target (manual host/port, Vast.ai instance ID/label, or first running instance)
 2. Start SSH local port-forward to the remote Ollama port
 3. Wait until the tunneled Ollama API is ready (`/api/tags`)
-4. Launch `herd-node` (from `ollama-herd`) pointed at the local tunnel
+4. Launch `herd-node` (from `ollama-herd`) pointed at `http://127.0.0.1:<LOCAL_PORT>`
+
+Base Ollama serves all of its APIs (chat, embeddings, vision) on one port, `11434`, so only that port crosses the SSH tunnel. The additional ports used by ollama-herd's native sidecars are served by `herd-node` locally in the bridge container — see [Ports and embeddings](#ports-and-embeddings).
 
 ## Node image
 
@@ -71,7 +73,7 @@ The embedding variant is for deployments that need ollama-herd's embedding extra
 ```bash
 docker run --rm \
   -e VASTAI_API_KEY=... \
-  -e ROUTER_URL=http://<herd-router>:8000 \
+  -e ROUTER_URL=http://<herd-router>:11435 \
   -e NODE_ID=vast-node-1 \
   ghcr.io/<owner>/remote-ollama-herd-bridge:latest
 ```
@@ -92,10 +94,58 @@ docker run --rm -e VASTAI_API_KEY=... -e VASTAI_INSTANCE_LABEL=router ... ghcr.i
 docker run --rm \
   -e VASTAI_HOST=1.2.3.4 \
   -e VASTAI_PORT=40222 \
-  -e ROUTER_URL=http://<herd-router>:8000 \
+  -e ROUTER_URL=http://<herd-router>:11435 \
   -e NODE_ID=vast-node-1 \
   ghcr.io/<owner>/remote-ollama-herd-bridge:latest
 ```
+
+## Ports and embeddings
+
+Base Ollama listens on a single port (`11434`; set with `OLLAMA_HOST`) and serves chat, `/api/embed`, `/api/embeddings`, vision models, and native Ollama image models there. **No extra ports need to be exposed on the node image or forwarded over SSH for Ollama-side embeddings or images.**
+
+Ollama Herd's native sidecar servers are started by `herd-node` itself (inside the bridge container, not on the Vast.ai GPU node). Ports are **not negotiated**: they are derived from the port of `herd-node --ollama-host` — i.e. `LOCAL_PORT` — and advertised to the router in heartbeats. The router connects to them on the same host as the advertised node address.
+
+| Port (default) | Offset | Server | Started when |
+|---|---:|---|---|
+| `11434` | base | Tunneled Ollama | Always (SSH `-L`) |
+| `11435` | +1 | Herd router (`FLEET_PORT`) | Reserved — do not set `LOCAL_PORT` to this |
+| `11436` | +2 | Image generation (`/api/generate-image`) | `mflux` / DiffusionKit binaries present (Apple Silicon only) |
+| `11437` | +3 | Transcription (`/api/transcribe`) | `mlx-qwen3-asr` binary present (Apple Silicon only) |
+| `11438` | +4 | Vision embeddings (`/api/embed-image`) | `embedding` image + vision weights cached (`herd-node pull-vision ...`) |
+| `11439` | +5 | Native text embeddings (`nomic-embed-text`, rerank) | `embedding` image (`fastembed` / ONNX); auto-starts |
+
+The bridge image already declares `EXPOSE 11434 11436 11437 11438 11439` and a volume at `/root/.fleet-manager` for ONNX model caches. Using the `:embedding` tag enables the native text embedding server on `11439` automatically; to enable vision embeddings, pre-cache a model (`docker run --rm -v herd-bridge-data:/root/.fleet-manager ghcr.io/<owner>/remote-ollama-herd-bridge:embedding herd-node pull-vision clip-vit-b32`) and mount that same volume into the bridge.
+
+If the router runs in a different container/network, publish the sidecar ports too:
+
+```yaml
+services:
+  router:
+    image: ghcr.io/geeks-accelerator/ollama-herd:latest
+    ports: ["11435:11435"]
+    volumes: ["herd-router-data:/home/herd/.fleet-manager"]
+
+  bridge:
+    image: ghcr.io/<owner>/remote-ollama-herd-bridge:embedding
+    ports:
+      - "11434:11434"
+      - "11436:11436"
+      - "11437:11437"
+      - "11438:11438"
+      - "11439:11439"
+    volumes: ["herd-bridge-data:/root/.fleet-manager"]
+    environment:
+      VASTAI_HOST: 1.2.3.4
+      VASTAI_PORT: "40222"
+      ROUTER_URL: http://router:11435
+      NODE_ID: vast-node-1
+
+volumes:
+  herd-router-data:
+  herd-bridge-data:
+```
+
+When the router and bridge share the same Docker network, host publishing is not required — the router can reach the bridge container's `11434` and `11436`–`11439` directly, and multiple bridges on one host can each use the same internal ports without colliding. If you change `LOCAL_PORT`, the sidecar ports shift to `LOCAL_PORT + 2` … `LOCAL_PORT + 5` and the Compose mappings must be updated accordingly. Note that once a herd has embedded `nomic-embed-text` with the native fastembed backend (`11439`), switching back to Ollama's own model produces different vectors and requires re-embedding the index.
 
 ## Bridge configuration
 
@@ -129,7 +179,8 @@ docker run --rm \
 | Variable | Description |
 |---|---|
 | `NODE_ID` | Node identifier |
-| `ROUTER_URL` | Herd router URL |
+| `ROUTER_URL` | Herd router URL (default router port is `11435`) |
+| `HERD_OLLAMA_HOST` | Override the Ollama URL passed to `herd-node` (defaults to `http://127.0.0.1:<LOCAL_PORT>`) |
 | `LEARN_CAPACITY` | Enable adaptive capacity learning (`true`/`false`) |
 | `LOG_LEVEL` | Log level (default `INFO`) |
 
@@ -141,7 +192,7 @@ The bridge image entrypoint is `rohb`. For local/dev use:
 cd rohb
 uv sync
 uv run rohb --help
-uv run rohb run --host 1.2.3.4 --port 40222 --router-url http://router:8000 --node-id my-node
+uv run rohb run --host 1.2.3.4 --port 40222 --router-url http://router:11435 --node-id my-node
 ```
 
 Commands: `identify`, `tunnel`, `herd`, `run` (default: `run`).

@@ -75,6 +75,11 @@ def test_herd_config_defaults():
     assert cfg.log_level == "INFO"
 
 
+def test_herd_config_ollama_host_from_env(monkeypatch):
+    monkeypatch.setenv("HERD_OLLAMA_HOST", "http://bridge:11434")
+    assert HerdConfig.from_env().ollama_host == "http://bridge:11434"
+
+
 @pytest.mark.parametrize("value,expected", [("true", True), ("TRUE", True), ("false", False)])
 def test_herd_config_learn_capacity(monkeypatch, value, expected):
     monkeypatch.setenv("LEARN_CAPACITY", value)

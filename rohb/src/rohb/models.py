@@ -131,6 +131,10 @@ class HerdConfig:
     @classmethod
     def from_env(cls) -> "HerdConfig":
         return cls(
+            ollama_host=os.getenv(
+                "HERD_OLLAMA_HOST"
+            ),
+
             node_id=os.getenv(
                 "NODE_ID"
             ),

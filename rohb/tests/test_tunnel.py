@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from rohb.models import TunnelConfig
-from rohb.tunnel import build_ssh_command, prepare_private_key, wait_for_tunnel
+from rohb.tunnel import build_ssh_command, prepare_private_key, readiness_url, wait_for_tunnel
 
 
 def test_build_ssh_command():
@@ -86,6 +86,20 @@ def _fake_process(exit_code=None):
     proc.poll = lambda: exit_code
     proc.wait = lambda timeout=None: exit_code
     return proc
+
+
+@pytest.mark.parametrize(
+    "local_host,expected",
+    [
+        ("0.0.0.0", "http://127.0.0.1:11434/api/tags"),
+        ("::", "http://127.0.0.1:11434/api/tags"),
+        ("127.0.0.1", "http://127.0.0.1:11434/api/tags"),
+        ("192.168.1.50", "http://192.168.1.50:11434/api/tags"),
+        ("::1", "http://[::1]:11434/api/tags"),
+    ],
+)
+def test_readiness_url(local_host, expected):
+    assert readiness_url(TunnelConfig(local_host=local_host, local_port=11434)) == expected
 
 
 def test_wait_for_tunnel_ready(mock_ollama_http, capsys):
