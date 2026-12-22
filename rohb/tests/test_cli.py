@@ -138,3 +138,43 @@ def test_herd_ollama_host_env_override(run_cli, stub_tunnel, capture_start_herd,
 
     config, _ = capture_start_herd[0]
     assert config.ollama_host == "http://bridge:11434"
+
+
+def test_advertise_host_and_port_cli_args(run_cli, stub_tunnel, capture_start_herd):
+    run_cli(
+        "run",
+        "--host", "1.2.3.4",
+        "--port", "40222",
+        "--local-port", "11434",
+        "--advertise-host", "192.168.0.57",
+        "--advertise-port", "11534",
+    )
+
+    config, _ = capture_start_herd[0]
+    assert config.ollama_host == "http://192.168.0.57:11534"
+
+
+def test_advertise_host_env_defaults_to_local_port(
+    run_cli, stub_tunnel, capture_start_herd, monkeypatch
+):
+    monkeypatch.setenv("VASTAI_HOST", "1.2.3.4")
+    monkeypatch.setenv("VASTAI_PORT", "40222")
+    monkeypatch.setenv("LOCAL_PORT", "11534")
+    monkeypatch.setenv("ADVERTISE_HOST", "192.168.0.57")
+    run_cli()
+
+    config, _ = capture_start_herd[0]
+    assert config.ollama_host == "http://192.168.0.57:11534"
+
+
+def test_ollama_host_overrides_advertise_args(run_cli, stub_tunnel, capture_start_herd):
+    run_cli(
+        "run",
+        "--host", "1.2.3.4",
+        "--port", "40222",
+        "--advertise-host", "192.168.0.57",
+        "--ollama-host", "http://bridge-host:11534",
+    )
+
+    config, _ = capture_start_herd[0]
+    assert config.ollama_host == "http://bridge-host:11534"

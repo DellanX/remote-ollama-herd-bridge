@@ -80,6 +80,15 @@ def test_herd_config_ollama_host_from_env(monkeypatch):
     assert HerdConfig.from_env().ollama_host == "http://bridge:11434"
 
 
+def test_herd_config_advertise_from_env(monkeypatch):
+    monkeypatch.setenv("ADVERTISE_HOST", "192.168.0.57")
+    monkeypatch.setenv("ADVERTISE_PORT", "11534")
+
+    cfg = HerdConfig.from_env()
+    assert cfg.advertise_host == "192.168.0.57"
+    assert cfg.advertise_port == 11534
+
+
 @pytest.mark.parametrize("value,expected", [("true", True), ("TRUE", True), ("false", False)])
 def test_herd_config_learn_capacity(monkeypatch, value, expected):
     monkeypatch.setenv("LEARN_CAPACITY", value)

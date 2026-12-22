@@ -123,6 +123,8 @@ class TunnelConfig:
 @dataclass
 class HerdConfig:
     ollama_host: str | None = None
+    advertise_host: str = "127.0.0.1"
+    advertise_port: int | None = None
     node_id: str | None = None
     router_url: str | None = None
     learn_capacity: bool = False
@@ -130,10 +132,21 @@ class HerdConfig:
 
     @classmethod
     def from_env(cls) -> "HerdConfig":
+        advertise_port = os.getenv("ADVERTISE_PORT")
+
         return cls(
             ollama_host=os.getenv(
                 "HERD_OLLAMA_HOST"
             ),
+
+            advertise_host=os.getenv(
+                "ADVERTISE_HOST",
+                "127.0.0.1",
+            ),
+
+            advertise_port=int(advertise_port)
+            if advertise_port
+            else None,
 
             node_id=os.getenv(
                 "NODE_ID"

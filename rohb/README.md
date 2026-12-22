@@ -101,7 +101,7 @@ Base Ollama serves all APIs (chat, embeddings, vision) on that single port, so n
 
 ### Herd
 
-Launches `herd-node` using `http://127.0.0.1:<LOCAL_PORT>` (the SSH bind address `LOCAL_HOST` is not advertised to the router). `herd-node` starts its own local sidecar servers on `LOCAL_PORT + 2` through `LOCAL_PORT + 5` for image generation, transcription, vision embeddings, and native text embeddings. See the port table in the root [README](../README.md#ports-and-embeddings).
+Launches `herd-node` using `http://<ADVERTISE_HOST>:<ADVERTISE_PORT>` (defaults to `127.0.0.1:<LOCAL_PORT>`). Set `ADVERTISE_HOST` to this machine's LAN IP when the herd router runs on another host — ollama-herd uses that URL both to reach Ollama and to tell the router where this node lives. `herd-node` starts its own local sidecar servers on `ADVERTISE_PORT + 2` through `ADVERTISE_PORT + 5` for image generation, transcription, vision embeddings, and native text embeddings. See the port table in the root [README](../README.md#ports-and-embeddings).
 
 ---
 
@@ -219,7 +219,9 @@ Useful for testing an existing tunnel.
 |-----------|-------------|
 | `NODE_ID` | Herd node identifier |
 | `ROUTER_URL` | Herd router URL (default router port is `11435`) |
-| `HERD_OLLAMA_HOST` | Override the Ollama URL passed to `herd-node` (defaults to `http://127.0.0.1:<LOCAL_PORT>`) |
+| `ADVERTISE_HOST` | Host/IP reported to the herd router (CLI: `--advertise-host`; default `127.0.0.1`) |
+| `ADVERTISE_PORT` | Port reported to the herd router (CLI: `--advertise-port`; default `LOCAL_PORT`) |
+| `HERD_OLLAMA_HOST` | Full URL override passed to `herd-node` (CLI: `--ollama-host`); takes precedence over `ADVERTISE_HOST` / `ADVERTISE_PORT` |
 | `LEARN_CAPACITY` | Enable adaptive capacity learning |
 | `LOG_LEVEL` | Logging level |
 

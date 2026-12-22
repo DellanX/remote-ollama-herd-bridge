@@ -103,7 +103,7 @@ docker run --rm \
 
 Base Ollama listens on a single port (`11434`; set with `OLLAMA_HOST`) and serves chat, `/api/embed`, `/api/embeddings`, vision models, and native Ollama image models there. **No extra ports need to be exposed on the node image or forwarded over SSH for Ollama-side embeddings or images.**
 
-Ollama Herd's native sidecar servers are started by `herd-node` itself (inside the bridge container, not on the Vast.ai GPU node). Ports are **not negotiated**: they are derived from the port of `herd-node --ollama-host` — i.e. `LOCAL_PORT` — and advertised to the router in heartbeats. The router connects to them on the same host as the advertised node address.
+Ollama Herd's native sidecar servers are started by `herd-node` itself (inside the bridge container, not on the Vast.ai GPU node). Ports are **not negotiated**: they are derived from the port of `herd-node --ollama-host` — i.e. `ADVERTISE_PORT` (default `LOCAL_PORT`) — and advertised to the router in heartbeats. The router connects to them on the same host as the advertised node address.
 
 | Port (default) | Offset | Server | Started when |
 |---|---:|---|---|
@@ -145,7 +145,26 @@ volumes:
   herd-bridge-data:
 ```
 
-When the router and bridge share the same Docker network, host publishing is not required — the router can reach the bridge container's `11434` and `11436`–`11439` directly, and multiple bridges on one host can each use the same internal ports without colliding. If you change `LOCAL_PORT`, the sidecar ports shift to `LOCAL_PORT + 2` … `LOCAL_PORT + 5` and the Compose mappings must be updated accordingly. Note that once a herd has embedded `nomic-embed-text` with the native fastembed backend (`11439`), switching back to Ollama's own model produces different vectors and requires re-embedding the index.
+When the router and bridge share the same Docker network, host publishing is not required — the router can reach the bridge container's `11434` and `11436`–`11439` directly, and multiple bridges on one host can each use the same internal ports without colliding. If you change `LOCAL_PORT` (or `ADVERTISE_PORT`), the sidecar ports shift to `ADVERTISE_PORT + 2` … `ADVERTISE_PORT + 5` and the Compose mappings must be updated accordingly. Note that once a herd has embedded `nomic-embed-text` with the native fastembed backend (`11439`), switching back to Ollama's own model produces different vectors and requires re-embedding the index.
+
+### Advertising the bridge to a remote router
+
+`ADVERTISE_HOST` / `--advertise-host` sets the host or IP that `herd-node` reports to the router in its heartbeats; `ADVERTISE_PORT` / `--advertise-port` sets the port (default: `LOCAL_PORT`). ollama-herd has a single `--ollama-host` used both to dial Ollama locally and to advertise the node, so this address must be reachable **from the router and from the bridge itself** (loopback is only suitable when both run on the same host).
+
+For example, with the herd router at `192.168.0.83:11435` and the bridge on `192.168.0.57:11534` (host networking, so `11534` is the port the SSH tunnel binds):
+
+```bash
+docker run --rm --network host \
+  -e VASTAI_HOST=1.2.3.4 \
+  -e VASTAI_PORT=40222 \
+  -e LOCAL_PORT=11534 \
+  -e ADVERTISE_HOST=192.168.0.57 \
+  -e ROUTER_URL=http://192.168.0.83:11435 \
+  -e NODE_ID=vast-node-1 \
+  ghcr.io/<owner>/remote-ollama-herd-bridge:embedding
+```
+
+The bridge advertises `http://192.168.0.57:11534`, and `herd-node` binds its sidecars on `11536`–`11539` on that same interface. If the bridge container uses published ports instead of `--network host`, set `ADVERTISE_PORT` to the host port and publish `ADVERTISE_PORT` and `ADVERTISE_PORT + 2` … `ADVERTISE_PORT + 5` to the same ports on the host (the bridge must be able to reach its own host IP for the tunneled Ollama URL). For a full URL override, `--ollama-host` / `HERD_OLLAMA_HOST` takes precedence over `ADVERTISE_HOST` and `ADVERTISE_PORT`.
 
 ## Bridge configuration
 
@@ -180,7 +199,9 @@ When the router and bridge share the same Docker network, host publishing is not
 |---|---|
 | `NODE_ID` | Node identifier |
 | `ROUTER_URL` | Herd router URL (default router port is `11435`) |
-| `HERD_OLLAMA_HOST` | Override the Ollama URL passed to `herd-node` (defaults to `http://127.0.0.1:<LOCAL_PORT>`) |
+| `ADVERTISE_HOST` | Host/IP reported to the herd router in heartbeats (CLI: `--advertise-host`; default `127.0.0.1`) |
+| `ADVERTISE_PORT` | Port reported to the herd router in heartbeats (CLI: `--advertise-port`; default `LOCAL_PORT`) |
+| `HERD_OLLAMA_HOST` | Full URL override passed to `herd-node` (CLI: `--ollama-host`); takes precedence over `ADVERTISE_HOST` / `ADVERTISE_PORT` |
 | `LEARN_CAPACITY` | Enable adaptive capacity learning (`true`/`false`) |
 | `LOG_LEVEL` | Log level (default `INFO`) |
 

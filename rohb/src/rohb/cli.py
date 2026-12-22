@@ -8,12 +8,12 @@ from rohb.identify import identify
 from rohb.tunnel import start_tunnel, wait_for_tunnel
 from rohb.herd import start_herd
 
-# `LOCAL_HOST` is the SSH bind address (usually 0.0.0.0). herd-node must be
-# told a loopback URL instead: ollama-herd's registry treats a non-loopback
-# `--ollama-host` as a deliberate remote address and would advertise it
-# verbatim (e.g. http://0.0.0.0:11434), which routers in another container
-# cannot reach.
-HERD_ADVERTISE_HOST = "127.0.0.1"
+# `LOCAL_HOST` is the SSH bind address (usually 0.0.0.0) and is never a valid
+# address for the router to dial. ollama-herd has a single `--ollama-host` used
+# both to reach Ollama and to advertise this node's address in heartbeats, so
+# `ADVERTISE_HOST` / `ADVERTISE_PORT` (defaulting to loopback + LOCAL_PORT)
+# build that URL. It must be reachable from both the bridge and the router.
+DEFAULT_ADVERTISE_HOST = "127.0.0.1"
 
 
 def main() -> None:
@@ -48,6 +48,8 @@ def main() -> None:
         learn_capacity=False,
         log_level=None,
         ollama_host=None,
+        advertise_host=None,
+        advertise_port=None,
     )
 
     identify_parser = subparsers.add_parser("identify")
@@ -113,8 +115,9 @@ def main() -> None:
         tunnel_config = tunnel_config_from_args(args)
         herd_config = herd_config_from_args(args)
 
-        herd_config.ollama_host = herd_config.ollama_host or (
-            f"http://{HERD_ADVERTISE_HOST}:{tunnel_config.local_port}"
+        herd_config.ollama_host = resolve_herd_ollama_host(
+            herd_config,
+            tunnel_config,
         )
 
         start_herd(
@@ -145,8 +148,9 @@ def main() -> None:
 
         wait_for_tunnel(process, tunnel_config)
 
-        herd_config.ollama_host = herd_config.ollama_host or (
-            f"http://{HERD_ADVERTISE_HOST}:{tunnel_config.local_port}"
+        herd_config.ollama_host = resolve_herd_ollama_host(
+            herd_config,
+            tunnel_config,
         )
         
         start_herd(
@@ -249,6 +253,39 @@ def add_herd_args(
     parser.add_argument(
         "--ollama-host"
     )
+
+    parser.add_argument(
+        "--advertise-host",
+        help="Host/IP the herd router should dial (default: 127.0.0.1; set to this machine's LAN IP for remote routers)",
+    )
+
+    parser.add_argument(
+        "--advertise-port",
+        type=int,
+        help="Port the herd router should dial (default: LOCAL_PORT)",
+    )
+
+
+def resolve_herd_ollama_host(
+    herd_config: HerdConfig,
+    tunnel_config: TunnelConfig,
+) -> str:
+    """URL passed as `herd-node --ollama-host`.
+
+    `HERD_OLLAMA_HOST` / `--ollama-host` wins verbatim. Otherwise construct it
+    from ADVERTISE_HOST / ADVERTISE_PORT (defaulting to loopback and
+    LOCAL_PORT). ollama-herd advertises this exact URL to the router in
+    heartbeats, so it must be reachable from the router *and* from the bridge.
+    """
+    if herd_config.ollama_host:
+        return herd_config.ollama_host
+
+    host = herd_config.advertise_host or DEFAULT_ADVERTISE_HOST
+    port = herd_config.advertise_port or tunnel_config.local_port
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"http://{host}:{port}"
+
 
 def identify_config_from_args(
     args,
@@ -363,6 +400,12 @@ def herd_config_from_args(
 
     if args.ollama_host is not None:
         config.ollama_host = args.ollama_host
+
+    if args.advertise_host is not None:
+        config.advertise_host = args.advertise_host
+
+    if args.advertise_port is not None:
+        config.advertise_port = args.advertise_port
 
     return config
 
